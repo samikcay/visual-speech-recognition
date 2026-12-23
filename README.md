@@ -1,57 +1,110 @@
 # Visual Speech Recognition from Lip Movements
 
-Term project for Introduction to Image Processing.
+Term project for **CENG471 – Introduction to Image Processing**.
 
 ## Project scope
 
-Develop a word-level visual speech recognition system using a CNN-LSTM network. The target vocabulary is approximately **30 English words**. The final vocabulary and dataset subset will be defined during data preparation.
+Develop a word-level visual speech recognition system combining classical digital image processing stages with a shared-backbone **CNN Baseline** and **CNN–LSTM** comparison on the **GRID Audio-Visual Speech Corpus** (**26 non-letter English words**).
 
-- **Input:** A short, silent video clip containing one target word.
-- **Image processing:** Mouth-region detection and cropping, grayscale conversion, resizing, and intensity normalization.
-- **Models:** A CNN baseline with averaged frame features, followed by a CNN-LSTM model for temporal sequence classification.
-- **Output:** The predicted word from the selected vocabulary.
-- **Evaluation:** Accuracy, macro F1-score, and a confusion matrix, using separate speakers for training, validation, and testing.
+- **Input:** A short, silent video clip containing one target spoken word.
+- **Image processing stages:**
+  - MediaPipe Face Landmarker lip-region localization and jitter-free utterance ROI cropping (`prepare_grid.py`).
+  - Grayscale conversion, area-interpolated `64×96` spatial resampling, and train-only channel normalization.
+  - Classical intensity & spatial operators (`lipreading/transforms.py`): piecewise-linear **Contrast Stretching**, **Global Histogram Equalization**, **CLAHE**, **Gamma Correction**, **Unsharp Masking**, and two-frame temporal subtraction (`|I_t - I_{t-1}|`).
+  - Degradation & spatial restoration benchmark (`Gaussian` vs. `Median` filtering and `CLAHE` under synthetic noise, blur, and low-contrast/dark illumination) quantified with **MSE, PSNR, and SSIM**.
+- **Models (`lipreading/models.py`):**
+  - `cnn_baseline`: Shared 2D `FrameEncoderCNN` over valid (unpadded) frames + masked temporal average pooling.
+  - `cnn_lstm`: Shared 2D `FrameEncoderCNN` + `pack_padded_sequence` LSTM over native variable-length word clips.
+- **Output:** Top-k predicted words from the 26-word vocabulary, confusion matrix, per-class precision/recall/F1, and robustness tables.
 
-## Initial milestone
+---
 
-Prepare a small labeled dataset sample, extract word-level clips using the supplied time alignments, and visually verify the processed mouth-region frame sequences.
+## Repository structure
 
-The mouth preprocessing script is `prepare_grid.py`. It reads matching `.mpg` and
-`.align` files from `data/raw/video/s11/` and `data/raw/alignments/s11/`.
-It uses MediaPipe Face Landmarker, OpenCV, and NumPy. Download the
-[Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task)
-to `data/models/face_landmarker.task` before running it.
+```text
+term_project/
+├── prepare_grid.py                              # Raw GRID (.mpg + .align) -> 64x96 mouth .npz & .mp4
+├── main.py                                      # Unified CLI: splits, train, evaluate, robustness, predict
+├── requirements.txt                             # Reproducible Python dependencies
+├── lipreading/
+│   ├── __init__.py
+│   ├── transforms.py                            # Classical IP presets, frame diff, noise/restoration, MSE/PSNR/SSIM
+│   ├── dataset.py                               # Leakage-free speaker/utterance splits & variable-length Dataset
+│   ├── models.py                                # Padding-invariant FrameEncoderCNN, CNNBaseline, CNNLSTM
+│   ├── metrics.py                               # Accuracy, Top-3, Macro/Weighted F1, Confusion Matrix plots
+│   └── engine.py                                # Training loop, checkpointing, robustness suite, single-clip inference
+├── docs/
+│   ├── evren-egitim-plani.md                    # Remote GPU / EVREN research notes
+│   └── goruntu-isleme-analiz-modulu-plani.md    # NEXT STEP: Image Processing Analysis & Live Demo specification
+└── tests/
+    ├── test_prepare_grid.py                     # Alignment timing & label filtering unit tests
+    ├── test_transforms.py                       # Classical IP transforms & Median restoration PSNR/SSIM tests
+    └── test_dataset_and_models.py               # Zero-leakage splits, padding invariance & end-to-end smoke tests
+```
+
+---
+
+## Quickstart
+
+### 1. Preprocess raw GRID speaker videos
+
+Download the [MediaPipe Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) to `data/models/face_landmarker.task`, place matching `.mpg` and `.align` files under `data/raw/video/<speaker>/` and `data/raw/alignments/<speaker>/`, and run:
 
 ```powershell
 python prepare_grid.py --speaker s11 --workers 4
 ```
 
-Results are written to `data/processed/s11/`:
+### 2. Build leakage-free dataset splits (`train` / `val` / `test`)
 
-- `clips/<word>/` contains silent MP4 mouth clips at 25 fps.
-- `arrays/<word>/` contains lossless NPZ files with `frames` arrays shaped
-  `(T, 64, 96)`, stored as grayscale `uint8`. Divide by 255.0 when loading for training.
-- `manifest.csv` maps each clip to its word, speaker, original frame interval,
-  and length. Original frame counts are preserved, including one-frame words.
-- `vocab.json` fixes the 26 non-letter GRID word labels. Silence, short pauses,
-  and spoken letter names are excluded.
-- `summary.json` records class counts, failures, parameters, dependency versions,
-  and source/model hashes. Completed utterances can be reused on a repeated run.
+- When **1–2 speakers** are present (e.g., local development on `s11` without extra downloads), `--strategy auto` builds a stratified **utterance-grouped** `80/10/10` split so words from the same video never leak across splits.
+- When **3+ speakers** are present, `--strategy auto` switches automatically to a **speaker-independent** split.
 
-The crop encloses lip landmarks detected in every source frame and stays fixed
-within each utterance. Videos with failed detection are reported in the summary.
-The single-speaker output has `split=unassigned`. Assign separate speakers to
-training, validation, and test sets when preparing the final dataset.
+```powershell
+python main.py splits --processed-root data/processed --strategy auto
+```
+
+### 3. Train CNN Baseline and CNN–LSTM
+
+```powershell
+# Order-agnostic 2D CNN baseline (masked temporal mean pooling)
+python main.py train --arch cnn_baseline --preprocess raw --epochs 25
+
+# Temporal CNN-LSTM with CLAHE enhancement and 2-channel frame-difference input
+python main.py train --arch cnn_lstm --preprocess clahe --frame-diff --epochs 25
+```
+
+Each run writes `best.pt` (selected by validation Macro F1), `last.pt`, `config.json`, `metrics.csv`, `per_class_metrics.csv`, `test_report.json`, `training_curves.png`, and `confusion_matrix.png` under `runs/`.
+
+### 4. Evaluate, run degradation/filtering robustness suite, or predict a single clip
+
+```powershell
+# Clean or degraded/restored evaluation
+python main.py evaluate --checkpoint runs/cnn_lstm_clahe_diff/best.pt --split test
+
+# Full MSE / PSNR / SSIM + Accuracy / Macro-F1 robustness benchmark across spatial filters
+python main.py robustness --checkpoint runs/cnn_lstm_clahe_diff/best.pt --split test
+
+# Single-clip top-5 word prediction (.npz, cropped .mp4, or full-face video)
+python main.py predict --checkpoint runs/cnn_lstm_clahe_diff/best.pt --input data/processed/s11/arrays/blue/s11_bbae2n_01_blue.npz
+```
+
+### 5. Run unit tests
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
+---
+
+## Next planned milestone
+
+- **Image Processing Analysis & Visualization Module (`lipreading/analysis.py` & `demo.py`):** Detailed design and course-syllabus mapping are recorded in [`docs/goruntu-isleme-analiz-modulu-plani.md`](docs/goruntu-isleme-analiz-modulu-plani.md) (Histogram/CDF & CLAHE comparison figures, frame-difference and Sobel lip edge sequences, 2D affine lip registration vs. fixed ROI analysis, morphological mouth-aperture waveform $A(t)$, and interactive live classroom demonstration).
+
+---
+
 ## Version control
 
-Source code, notebooks, reproducible configuration, and vocabulary definitions belong in Git. Downloaded datasets, videos, generated frames, model checkpoints, experiment outputs, virtual environments, and secrets are excluded by `.gitignore`.
-
-Use `data/` or `datasets/` for local datasets. Small documentation images can be tracked outside those directories. Environment-variable templates can be tracked as `.env.example`; actual `.env` files remain local.
+Source code, tests, reproducible configuration, and documentation belong in Git. Downloaded datasets, videos, generated arrays, model checkpoints (`runs/`, `*.pt`), virtual environments, and secrets are excluded by `.gitignore`.
 
 ## References
 

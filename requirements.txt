@@ -1,0 +1,7 @@
+numpy>=2.0
+opencv-python>=4.10
+mediapipe>=0.10
+torch>=2.4
+torchvision>=0.19
+scikit-learn>=1.5
+matplotlib>=3.9
