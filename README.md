@@ -24,11 +24,15 @@ Develop a word-level visual speech recognition system combining classical digita
 ```text
 term_project/
 ├── prepare_grid.py                              # Raw GRID (.mpg + .align) -> 64x96 mouth .npz & .mp4
-├── main.py                                      # Unified CLI: splits, train, evaluate, robustness, predict
+├── main.py                                      # Unified CLI: splits, train, evaluate, robustness, predict, figures
+├── demo.py                                      # Interactive Flask live presentation & webcam/video demo (port 8501)
+├── RUN_DEMO.bat                                 # One-click Windows launcher for the live classroom demo
 ├── requirements.txt                             # Reproducible Python dependencies
+├── figures/                                     # Generated CENG471 image processing & model benchmark figures
 ├── lipreading/
 │   ├── __init__.py
 │   ├── transforms.py                            # Classical IP presets, frame diff, noise/restoration, MSE/PSNR/SSIM
+│   ├── analysis.py                              # Publication-grade IP & robustness figure generator (Figures 1-7)
 │   ├── dataset.py                               # Leakage-free speaker/utterance splits & variable-length Dataset
 │   ├── models.py                                # Padding-invariant FrameEncoderCNN, CNNBaseline, CNNLSTM
 │   ├── metrics.py                               # Accuracy, Top-3, Macro/Weighted F1, Confusion Matrix plots

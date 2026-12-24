@@ -326,6 +326,7 @@ def compute_channel_stats(
     processed_root: Path,
     preprocess: str = "raw",
     include_frame_diff: bool = False,
+    preloaded_preprocessed: list[np.ndarray] | None = None,
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Compute per-channel pixel mean and std strictly from training clips."""
     root = Path(processed_root).resolve()
@@ -334,10 +335,18 @@ def compute_channel_stats(
     pixel_sq_sum = np.zeros(channels, dtype=np.float64)
     total_pixels = 0
 
-    for row in rows:
-        with np.load(root / row["array_path"]) as archive:
-            frames = archive["frames"]
-        processed = apply_preprocessing(frames, method=preprocess)
+    if preloaded_preprocessed is not None:
+        iterator = preloaded_preprocessed
+    else:
+        iterator = None
+
+    for idx, row in enumerate(rows):
+        if iterator is not None:
+            processed = iterator[idx]
+        else:
+            with np.load(root / row["array_path"]) as archive:
+                frames = archive["frames"]
+            processed = apply_preprocessing(frames, method=preprocess)
         tensor_np = build_tensor_channels(processed, include_frame_diff=include_frame_diff)  # (T, C, H, W)
         t, _, h, w = tensor_np.shape
         pixel_sum += tensor_np.sum(axis=(0, 2, 3), dtype=np.float64)
@@ -381,6 +390,7 @@ class LipReadingDataset(Dataset):
         degradation_severity: float = 1.0,
         restoration: str = "none",
         seed: int = 42,
+        cache_in_memory: bool = False,
     ) -> None:
         if not rows:
             raise ValueError("LipReadingDataset initialized with zero rows")
@@ -395,6 +405,23 @@ class LipReadingDataset(Dataset):
         self.degradation_severity = degradation_severity
         self.restoration = restoration
         self.seed = seed
+        self.cache_in_memory = cache_in_memory
+        self._cache: list[np.ndarray] | None = None
+        self._cache_is_preprocessed = False
+
+        if cache_in_memory:
+            self._preload_cache()
+
+    def _preload_cache(self) -> None:
+        clean_mode = self.degradation == "none" and self.restoration == "none"
+        cached: list[np.ndarray] = []
+        for idx in range(len(self.rows)):
+            frames = self.load_raw_frames(idx)
+            if clean_mode:
+                frames = apply_preprocessing(frames, method=self.preprocess)
+            cached.append(frames)
+        self._cache = cached
+        self._cache_is_preprocessed = clean_mode
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -407,20 +434,23 @@ class LipReadingDataset(Dataset):
 
     def __getitem__(self, index: int) -> dict[str, Any]:
         row = self.rows[index]
-        frames = self.load_raw_frames(index)
+        if self._cache is not None and self._cache_is_preprocessed:
+            frames = self._cache[index]
+        else:
+            frames = self._cache[index] if self._cache is not None else self.load_raw_frames(index)
 
-        if self.degradation != "none":
-            det_rng = np.random.default_rng(self.seed + index * 9973)
-            frames = apply_degradation(
-                frames,
-                method=self.degradation,
-                rng=det_rng,
-                severity=self.degradation_severity,
-            )
-        if self.restoration != "none":
-            frames = apply_restoration(frames, method=self.restoration)
+            if self.degradation != "none":
+                det_rng = np.random.default_rng(self.seed + index * 9973)
+                frames = apply_degradation(
+                    frames,
+                    method=self.degradation,
+                    rng=det_rng,
+                    severity=self.degradation_severity,
+                )
+            if self.restoration != "none":
+                frames = apply_restoration(frames, method=self.restoration)
 
-        frames = apply_preprocessing(frames, method=self.preprocess)
+            frames = apply_preprocessing(frames, method=self.preprocess)
 
         if self.augment:
             # Draw from torch's worker-aware RNG so epochs & DataLoader workers vary reproducibly.

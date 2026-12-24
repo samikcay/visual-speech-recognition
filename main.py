@@ -53,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     train_p.add_argument("--seed", type=int, default=42)
     train_p.add_argument("--device", default="auto")
     train_p.add_argument("--no-amp", action="store_true")
+    train_p.add_argument("--cache-in-memory", action="store_true", help="Preload preprocessed clips into RAM")
     train_p.add_argument("--limit-train", type=int, default=None)
     train_p.add_argument("--limit-eval", type=int, default=None)
 
@@ -89,6 +90,13 @@ def build_parser() -> argparse.ArgumentParser:
     pred_p.add_argument("--restoration", choices=RESTORATION_METHODS, default="none")
     pred_p.add_argument("--start-frame", type=int, default=None)
     pred_p.add_argument("--end-frame", type=int, default=None)
+
+    # 6. figures
+    fig_p = subparsers.add_parser("figures", help="Generate CENG471 image processing & experiment analysis figures")
+    fig_p.add_argument("--processed-root", type=Path, default=Path("data/processed"))
+    fig_p.add_argument("--runs-root", type=Path, default=Path("runs"))
+    fig_p.add_argument("--output-dir", type=Path, default=Path("figures"))
+    fig_p.add_argument("--speaker", default="s1")
 
     return parser
 
@@ -144,6 +152,7 @@ def main() -> None:
             seed=args.seed,
             device=args.device,
             amp=not args.no_amp,
+            cache_in_memory=args.cache_in_memory,
             limit_train=args.limit_train,
             limit_eval=args.limit_eval,
         )
@@ -188,6 +197,18 @@ def main() -> None:
             end_frame=args.end_frame,
         )
         print(json.dumps(result, indent=2))
+        return
+
+    if args.command == "figures":
+        from lipreading.analysis import generate_all_figures
+
+        generated = generate_all_figures(
+            processed_root=args.processed_root,
+            runs_root=args.runs_root,
+            output_dir=args.output_dir,
+            speaker=args.speaker,
+        )
+        print(json.dumps(generated, indent=2))
         return
 
 

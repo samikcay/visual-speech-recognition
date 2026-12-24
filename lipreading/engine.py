@@ -67,6 +67,7 @@ class TrainConfig:
     seed: int = 42
     device: str = "auto"
     amp: bool = True
+    cache_in_memory: bool = False
     limit_train: int | None = None
     limit_eval: int | None = None
 
@@ -169,24 +170,29 @@ def train_experiment(config: TrainConfig) -> dict[str, Any]:
     id_to_label = {idx: word for word, idx in vocab.items()}
     labels_ordered = [id_to_label[i] for i in range(len(vocab))]
 
-    # Compute pixel mean/std strictly from training split to prevent data leakage.
-    channel_mean, channel_std = compute_channel_stats(
-        train_rows,
-        processed_root=processed_root,
-        preprocess=config.preprocess,
-        include_frame_diff=config.include_frame_diff,
-    )
-
     train_ds = LipReadingDataset(
         train_rows,
         processed_root=processed_root,
         preprocess=config.preprocess,
         include_frame_diff=config.include_frame_diff,
         augment=config.augment,
-        mean=channel_mean,
-        std=channel_std,
+        mean=None,
+        std=None,
         seed=config.seed,
+        cache_in_memory=config.cache_in_memory,
     )
+
+    # Compute pixel mean/std strictly from training split to prevent data leakage.
+    channel_mean, channel_std = compute_channel_stats(
+        train_rows,
+        processed_root=processed_root,
+        preprocess=config.preprocess,
+        include_frame_diff=config.include_frame_diff,
+        preloaded_preprocessed=train_ds._cache if train_ds._cache_is_preprocessed else None,
+    )
+    train_ds.mean = channel_mean
+    train_ds.std = channel_std
+
     val_ds = LipReadingDataset(
         val_rows,
         processed_root=processed_root,
@@ -196,6 +202,7 @@ def train_experiment(config: TrainConfig) -> dict[str, Any]:
         mean=channel_mean,
         std=channel_std,
         seed=config.seed,
+        cache_in_memory=config.cache_in_memory,
     )
     test_ds = LipReadingDataset(
         test_rows,
@@ -360,6 +367,9 @@ def train_experiment(config: TrainConfig) -> dict[str, Any]:
             best_val_f1 = float(val_metrics["macro_f1"])
             best_epoch = epoch
             torch.save(checkpoint_payload, out_dir / "best.pt")
+
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
 
     with (out_dir / "metrics.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(history[0].keys()))
