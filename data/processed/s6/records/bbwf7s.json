@@ -1,0 +1,92 @@
+{
+  "fingerprint": "2ea04dab9b931e7b27069b2128e528ef88ba41252992af57202ecdf9670203ca:0df1c9b44eef8bb3e42db5fa7d50559722e4b1c49752eeb6f9a658d43f4e2f74:7a28e2491150d9e96b16f54c4478121c58f8dfc290d9f07e9ccfc6c03f4f2d25",
+  "utterance_id": "bbwf7s",
+  "mouth_box_xywh": [
+    153,
+    195,
+    78,
+    52
+  ],
+  "rows": [
+    {
+      "sample_id": "s6_bbwf7s_00_bin",
+      "speaker_id": "s6",
+      "utterance_id": "bbwf7s",
+      "label": "bin",
+      "label_id": 2,
+      "split": "unassigned",
+      "start_tick": 12000,
+      "end_tick": 18500,
+      "start_frame": 12,
+      "end_frame_exclusive": 19,
+      "num_frames": 7,
+      "fps": 25,
+      "video_path": "clips/bin/s6_bbwf7s_00_bin.mp4",
+      "array_path": "arrays/bin/s6_bbwf7s_00_bin.npz"
+    },
+    {
+      "sample_id": "s6_bbwf7s_01_blue",
+      "speaker_id": "s6",
+      "utterance_id": "bbwf7s",
+      "label": "blue",
+      "label_id": 3,
+      "split": "unassigned",
+      "start_tick": 18500,
+      "end_tick": 26750,
+      "start_frame": 19,
+      "end_frame_exclusive": 27,
+      "num_frames": 8,
+      "fps": 25,
+      "video_path": "clips/blue/s6_bbwf7s_01_blue.mp4",
+      "array_path": "arrays/blue/s6_bbwf7s_01_blue.npz"
+    },
+    {
+      "sample_id": "s6_bbwf7s_02_with",
+      "speaker_id": "s6",
+      "utterance_id": "bbwf7s",
+      "label": "with",
+      "label_id": 24,
+      "split": "unassigned",
+      "start_tick": 26750,
+      "end_tick": 31500,
+      "start_frame": 27,
+      "end_frame_exclusive": 32,
+      "num_frames": 5,
+      "fps": 25,
+      "video_path": "clips/with/s6_bbwf7s_02_with.mp4",
+      "array_path": "arrays/with/s6_bbwf7s_02_with.npz"
+    },
+    {
+      "sample_id": "s6_bbwf7s_03_seven",
+      "speaker_id": "s6",
+      "utterance_id": "bbwf7s",
+      "label": "seven",
+      "label_id": 18,
+      "split": "unassigned",
+      "start_tick": 36500,
+      "end_tick": 47500,
+      "start_frame": 37,
+      "end_frame_exclusive": 48,
+      "num_frames": 11,
+      "fps": 25,
+      "video_path": "clips/seven/s6_bbwf7s_03_seven.mp4",
+      "array_path": "arrays/seven/s6_bbwf7s_03_seven.npz"
+    },
+    {
+      "sample_id": "s6_bbwf7s_04_soon",
+      "speaker_id": "s6",
+      "utterance_id": "bbwf7s",
+      "label": "soon",
+      "label_id": 20,
+      "split": "unassigned",
+      "start_tick": 47500,
+      "end_tick": 56250,
+      "start_frame": 48,
+      "end_frame_exclusive": 57,
+      "num_frames": 9,
+      "fps": 25,
+      "video_path": "clips/soon/s6_bbwf7s_04_soon.mp4",
+      "array_path": "arrays/soon/s6_bbwf7s_04_soon.npz"
+    }
+  ]
+}

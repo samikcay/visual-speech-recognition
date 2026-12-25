@@ -1,0 +1,13 @@
+degradation,severity,restoration,mse,psnr_db,ssim,accuracy,top3_accuracy,macro_f1
+none,1.0,none,0.0,,1.0,0.6633,0.8698,0.649
+gaussian_noise,1.0,none,323.905,23.03,0.2611,0.1047,0.277,0.0615
+gaussian_noise,1.0,gaussian_3x3,50.709,31.08,0.6976,0.1302,0.3639,0.0826
+gaussian_noise,1.0,median_3x3,58.933,30.43,0.6741,0.1197,0.372,0.0704
+salt_pepper,1.0,none,665.047,19.9,0.3095,0.1354,0.309,0.0654
+salt_pepper,1.0,gaussian_3x3,103.581,27.98,0.6117,0.1346,0.3784,0.0847
+salt_pepper,1.0,median_3x3,1.606,46.26,0.9923,0.6312,0.8582,0.6172
+gaussian_blur,1.0,none,3.356,42.92,0.9856,0.6146,0.8587,0.6052
+low_contrast,1.0,none,124.663,27.24,0.9339,0.2418,0.4619,0.1588
+low_contrast,1.0,clahe_restore,103.796,28.22,0.973,0.5636,0.7792,0.5585
+dark_illumination,1.0,none,2782.842,13.69,0.8696,0.4357,0.6984,0.4044
+dark_illumination,1.0,clahe_restore,1073.171,17.84,0.7951,0.2865,0.575,0.2663

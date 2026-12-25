@@ -57,9 +57,9 @@ RUNS_ROOT = PROJECT_ROOT / "runs"
 FIG_ROOT = PROJECT_ROOT / "figures"
 
 MODEL_REGISTRY = [
-    ("CNN–LSTM (CLAHE + |ΔI|)", "Proposed", RUNS_ROOT / "cnn_lstm_clahe_diff" / "best.pt", "#2563EB"),
-    ("CNN–LSTM (Ham Video)", "Temporal", RUNS_ROOT / "cnn_lstm_raw" / "best.pt", "#0284C7"),
-    ("CNN Baseline (Ortalama)", "Static Avg", RUNS_ROOT / "cnn_baseline_raw" / "best.pt", "#D97706"),
+    ("BiCNN–LSTM (CLAHE + |ΔI|)", "Proposed IP", RUNS_ROOT / "cnn_lstm_clahe_diff" / "best.pt", "#2563EB"),
+    ("BiCNN–LSTM (Raw Video)", "Temporal", RUNS_ROOT / "cnn_lstm_raw" / "best.pt", "#0284C7"),
+    ("CNN Baseline (Static Avg)", "Baseline", RUNS_ROOT / "cnn_baseline_raw" / "best.pt", "#D97706"),
 ]
 
 DEGRADATION_PILLS = [
@@ -81,34 +81,34 @@ STORY_STEPS = [
     {
         "id": "please_ip",
         "num": "1",
-        "label": "Yeni Konuşmacı (please)",
+        "label": "Unseen Speaker (please)",
         "word": "please",
-        "sample_idx": 2,
+        "sample_idx": 1,
         "degradation": "none",
         "restoration": "none",
     },
     {
         "id": "sp_attack",
         "num": "2",
-        "label": "Tuz-Biber Saldırısı",
-        "word": "lay",
-        "sample_idx": 0,
+        "label": "Salt & Pepper Attack",
+        "word": "please",
+        "sample_idx": 1,
         "degradation": "salt_pepper",
         "restoration": "none",
     },
     {
         "id": "sp_rescue",
         "num": "3",
-        "label": "Medyan 3×3 Kurtarma",
-        "word": "lay",
-        "sample_idx": 0,
+        "label": "Median 3×3 Rescue",
+        "word": "please",
+        "sample_idx": 1,
         "degradation": "salt_pepper",
         "restoration": "median_3x3",
     },
     {
         "id": "lstm_set",
         "num": "4",
-        "label": "Zaman Sırası (LSTM vs CNN)",
+        "label": "Temporal + IP (set)",
         "word": "set",
         "sample_idx": 0,
         "degradation": "none",
@@ -117,9 +117,9 @@ STORY_STEPS = [
     {
         "id": "low_contrast",
         "num": "5",
-        "label": "Kontrast Kurtarma (CLAHE)",
+        "label": "Contrast Fix (CLAHE)",
         "word": "place",
-        "sample_idx": 0,
+        "sample_idx": 2,
         "degradation": "low_contrast",
         "restoration": "clahe_restore",
     },
@@ -137,9 +137,9 @@ OTHER_LIVE_WORDS = [
 ALL_VOCAB_WORDS = sorted(RECOMMENDED_LIVE_WORDS + OTHER_LIVE_WORDS)
 
 SENSITIVITY_PRESETS = {
-    "low": {"onset": 1.28, "offset": 0.72},
-    "normal": {"onset": 0.92, "offset": 0.52},
-    "high": {"onset": 0.68, "offset": 0.38},
+    "low": {"onset": 0.92, "offset": 0.50},
+    "normal": {"onset": 0.58, "offset": 0.32},
+    "high": {"onset": 0.40, "offset": 0.22},
 }
 
 app = Flask(__name__)
@@ -187,9 +187,9 @@ def load_resources() -> None:
             }
         )
 
-    arrays_root = DATA_ROOT / "s1" / "arrays"
+    arrays_root = DATA_ROOT / "s6" / "arrays"
     if not arrays_root.is_dir():
-        arrays_root = DATA_ROOT / "s11" / "arrays"
+        arrays_root = DATA_ROOT / "s10" / "arrays"
     CLIPS_BY_WORD = {}
     if arrays_root.is_dir():
         all_dirs = {p.name: sorted(p.glob("*.npz"))[:40] for p in sorted(arrays_root.iterdir()) if p.is_dir()}
@@ -510,15 +510,24 @@ def _trim_and_resample_25fps(
     return gray_out, pts_out, float(duration)
 
 
-def _to_gif_uri(rgb_frames: list[np.ndarray], fps: int = 8, size: tuple[int, int] = (240, 160)) -> str:
+def _to_gif_uri(
+    rgb_frames: list[np.ndarray],
+    fps: int = 16,
+    size: tuple[int, int] = (240, 160),
+    end_pause_ms: int = 550,
+) -> str:
     pil_frames = [Image.fromarray(cv2.resize(f, size, interpolation=cv2.INTER_CUBIC)) for f in rgb_frames]
+    frame_ms = max(40, int(round(1000.0 / max(1, fps))))
+    durations = [frame_ms] * len(pil_frames)
+    if end_pause_ms > 0 and len(durations) > 1:
+        durations[-1] = end_pause_ms
     buf = io.BytesIO()
     pil_frames[0].save(
         buf,
         format="GIF",
         save_all=True,
         append_images=pil_frames[1:],
-        duration=max(40, int(round(1000.0 / max(1, fps)))),
+        duration=durations,
         loop=0,
     )
     return "data:image/gif;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
@@ -549,7 +558,7 @@ class LiveLipReaderEngine:
     """Continuous camera, Visual VAD, and Personal Calibration engine."""
 
     def __init__(self, calibration_path: Path = CALIBRATION_PATH) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._running = False
         self._paused = False
         self._camera_mode = "initializing"
@@ -816,9 +825,9 @@ class LiveLipReaderEngine:
             onset_thr = preset["onset"]
             offset_thr = preset["offset"]
 
-            vel_excess = max(0.0, lip_vel - 1.6 * self._noise_vel) / 0.018
-            open_excess = max(0.0, abs(mouth_open - self._rest_open) - 0.024) / 0.052
-            width_excess = max(0.0, abs(mouth_width - self._rest_width) - 0.028) / 0.060
+            vel_excess = max(0.0, lip_vel - 1.35 * self._noise_vel) / 0.013
+            open_excess = max(0.0, abs(mouth_open - self._rest_open) - 0.014) / 0.036
+            width_excess = max(0.0, abs(mouth_width - self._rest_width) - 0.016) / 0.042
             raw_act = 0.56 * vel_excess + 0.29 * open_excess + 0.15 * width_excess
             self._smooth_activity = 0.62 * raw_act + 0.38 * self._smooth_activity
             act = self._smooth_activity
@@ -869,7 +878,7 @@ class LiveLipReaderEngine:
                     self._quiet_streak = 0
                     is_speaking = False
 
-                    if len(captured) >= 4 and self._peak_activity >= onset_thr * 1.05:
+                    if len(captured) >= 4 and self._peak_activity >= onset_thr * 0.98:
                         trigger_clip = captured
                         self._cooldown = 4
 
@@ -996,9 +1005,10 @@ def _load_fullface(clip_path: Path | None) -> list[np.ndarray] | None:
     parts = clip_path.stem.split("_")
     if len(parts) < 4:
         return None
+    spk = parts[0]
     utt_id = parts[1]
-    rec_path = DATA_ROOT / "s1" / "records" / f"{utt_id}.json"
-    vid_path = RAW_VIDEO_ROOT / "s1" / f"{utt_id}.mpg"
+    rec_path = DATA_ROOT / spk / "records" / f"{utt_id}.json"
+    vid_path = RAW_VIDEO_ROOT / spk / f"{utt_id}.mpg"
     if not rec_path.is_file() or not vid_path.is_file():
         return None
     rec = json.loads(rec_path.read_text(encoding="utf-8"))
@@ -1072,10 +1082,10 @@ def run_stage_pipeline(
         v_morph.append(cv2.addWeighted(rgb, 0.56, ov, 0.44, 0))
 
     lenses = [
-        {"key": "face", "label": "Kamera / Yüz" if fullface else "Ağız Kırpımı", "gif": _to_gif_uri(v_face, fps=fps, size=(480, 340))},
-        {"key": "clahe", "label": "CLAHE Kontrast", "gif": _to_gif_uri(v_clahe, fps=fps, size=(480, 320))},
-        {"key": "motion", "label": "Kare Farkı |ΔI|", "gif": _to_gif_uri(v_diff, fps=fps, size=(480, 320))},
-        {"key": "mouth", "label": "Morfolojik Ağız", "gif": _to_gif_uri(v_morph, fps=fps, size=(480, 320))},
+        {"key": "face", "label": "Kamera / Yüz" if fullface else "Ağız Kırpımı", "gif": _to_gif_uri(v_face, fps=fps, size=(300, 210))},
+        {"key": "clahe", "label": "CLAHE Kontrast", "gif": _to_gif_uri(v_clahe, fps=fps, size=(288, 192))},
+        {"key": "motion", "label": "Kare Farkı |ΔI|", "gif": _to_gif_uri(v_diff, fps=fps, size=(288, 192))},
+        {"key": "mouth", "label": "Morfolojik Ağız", "gif": _to_gif_uri(v_morph, fps=fps, size=(288, 192))},
     ]
 
     model_results = []
@@ -1176,7 +1186,7 @@ def api_analyze():
     sample_idx = int(payload.get("sample_idx", 0))
     degradation = payload.get("degradation", "none")
     restoration = payload.get("restoration", "none")
-    fps = int(payload.get("fps", 6))
+    fps = int(payload.get("fps", 16))
 
     clips = CLIPS_BY_WORD.get(word, [])
     if not clips:
@@ -1578,17 +1588,17 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <span>Canlı Dudak Okuma Sistemi</span>
     </div>
     <nav class="mode-switch" aria-label="Çalışma modu">
-      <button class="mode-btn active" id="tabLive" onclick="switchMode('live')">Canlı Kamera</button>
-      <button class="mode-btn" id="tabLab" onclick="switchMode('lab')">Sunum Deneyleri</button>
+      <button class="mode-btn active" id="tabLab" onclick="switchMode('lab')">Sunum Deneyleri</button>
+      <button class="mode-btn" id="tabLive" onclick="switchMode('live')">Canlı Kamera</button>
     </nav>
   </header>
 
-  <!-- VIEW 1: CONTINUOUS LIVE CAMERA -->
-  <section id="view-live" class="view active">
+  <!-- VIEW 1: CONTINUOUS LIVE CAMERA (starts only when tab is clicked!) -->
+  <section id="view-live" class="view">
     <div class="live-grid">
       <div class="stage-box">
         <div class="cam-viewport">
-          <img id="mjpegFeed" src="/api/live_stream" alt="Canlı kamera görüntüsü"/>
+          <img id="mjpegFeed" src="" alt="Canlı kamera görüntüsü"/>
           <video id="fallbackVideo" autoplay playsinline muted style="display:none;"></video>
 
           <div class="teach-banner" id="teachBanner">
@@ -1686,8 +1696,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- VIEW 2: PROFESSOR PRESENTATION LAB -->
-  <section id="view-lab" class="view">
+  <!-- VIEW 2: PROFESSOR PRESENTATION LAB (Default landing screen) -->
+  <section id="view-lab" class="view active">
     <div class="story-bar" id="storyBar">
       {% for s in stories %}
       <button class="story-btn {% if loop.first %}active{% endif %}" data-id="{{ s.id }}" onclick="applyStory('{{ s.id }}')">
@@ -1754,12 +1764,12 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
 <script>
 const STORIES = {{ stories | tojson }};
-let currentMode = 'live';
+let currentMode = 'lab';
 let livePaused = false;
 let lastSeq = 0;
 let browserCamStarted = false;
 let browserStream = null;
-let labState = { word: 'please', sample_idx: 2, degradation: 'none', restoration: 'none' };
+let labState = { word: 'please', sample_idx: 1, degradation: 'none', restoration: 'none' };
 
 async function postControl(body) {
   const res = await fetch('/api/live_control', {
@@ -1778,11 +1788,14 @@ async function switchMode(mode) {
   document.getElementById('view-live').classList.toggle('active', mode === 'live');
   document.getElementById('view-lab').classList.toggle('active', mode === 'lab');
 
+  const mjpeg = document.getElementById('mjpegFeed');
   if (mode === 'lab') {
-    await postControl({ paused: true });
+    if (mjpeg) mjpeg.src = '';
+    postControl({ paused: true }).catch(() => {});
     runLabAnalyze();
-  } else if (!livePaused) {
-    await postControl({ paused: false });
+  } else {
+    if (mjpeg && !browserCamStarted) mjpeg.src = '/api/live_stream?t=' + Date.now();
+    if (!livePaused) postControl({ paused: false }).catch(() => {});
   }
 }
 
@@ -1944,14 +1957,24 @@ function updateLiveUI(st) {
   }
 }
 
+let statusBusy = false;
 setInterval(async () => {
-  if (currentMode !== 'live' || browserCamStarted) return;
+  if (currentMode !== 'live' || browserCamStarted || statusBusy) return;
+  statusBusy = true;
   try {
     const res = await fetch('/api/live_status');
     const st = await res.json();
     updateLiveUI(st);
-  } catch (_) {}
-}, 140);
+  } catch (_) {} finally {
+    statusBusy = false;
+  }
+}, 160);
+
+// Release MJPEG socket cleanly on page reload/close so F5 never hangs!
+window.addEventListener('beforeunload', () => {
+  const img = document.getElementById('mjpegFeed');
+  if (img) img.src = '';
+});
 
 /* Presentation Lab Functions */
 function syncLabControls() {
@@ -1986,7 +2009,7 @@ async function runLabAnalyze() {
       sample_idx: labState.sample_idx,
       degradation: labState.degradation,
       restoration: labState.restoration,
-      fps: 6
+      fps: 16
     })
   });
   const data = await res.json();
@@ -2023,6 +2046,10 @@ window.addEventListener('keydown', (e) => {
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= STORIES.length) applyStory(STORIES[n - 1].id);
 });
+
+// Load Presentation Lab immediately on startup (zero camera activation until clicked!)
+syncLabControls();
+runLabAnalyze();
 </script>
 </body>
 </html>
@@ -2044,6 +2071,5 @@ def index():
 
 if __name__ == "__main__":
     load_resources()
-    LIVE_ENGINE.start_background_camera()
-    print(f"LipSense Canli Kamera hazir: http://localhost:8501 ({len(MODELS)} model aktif)")
+    print(f"LipSense hazir: http://localhost:8501 ({len(MODELS)} model aktif — Sunum Deneyleri varsayilan)")
     app.run(host="127.0.0.1", port=8501, debug=False, threaded=True)
